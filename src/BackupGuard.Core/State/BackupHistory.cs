@@ -37,8 +37,22 @@ public sealed class BackupHistory(AppPaths paths)
             return File.ReadLines(paths.HistoryFile)
                 .Where(l => !string.IsNullOrWhiteSpace(l))
                 .TakeLast(count)
-                .Select(l => JsonSerializer.Deserialize<HistoryEntry>(l, LineOptions)!)
+                .Select(TryParse)
+                .OfType<HistoryEntry>()
                 .ToList();
+        }
+    }
+
+    /// <summary>Linha cortada por queda de energia é ignorada em vez de impedir a leitura do histórico.</summary>
+    private static HistoryEntry? TryParse(string line)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<HistoryEntry>(line, LineOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 }

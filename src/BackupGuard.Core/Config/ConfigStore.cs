@@ -14,13 +14,16 @@ public static class Json
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
     };
 
-    /// <summary>Grava em arquivo temporário e troca, para nunca deixar um JSON pela metade.</summary>
-    public static void WriteAtomic<T>(string path, T value)
-    {
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(value, Options));
-        File.Move(tmp, path, overwrite: true);
-    }
+    /// <summary>
+    /// Grava em arquivo temporário, força a ida ao disco e troca, guardando a versão anterior
+    /// em .bak — uma queda de energia no meio da gravação nunca deixa só um JSON corrompido.
+    /// </summary>
+    public static void WriteAtomic<T>(string path, T value) =>
+        SafeFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(value, Options));
+
+    /// <summary>Lê o JSON; se estiver corrompido (ex.: queda de energia), recupera a versão anterior (.bak).</summary>
+    public static T? ReadRecovering<T>(string path) =>
+        SafeFile.Read(path, bytes => JsonSerializer.Deserialize<T>(bytes, Options));
 }
 
 public sealed class ConfigStore(AppPaths paths)
@@ -42,7 +45,7 @@ public sealed class ConfigStore(AppPaths paths)
         if (!Exists)
             throw new InvalidOperationException(
                 $"Configuração não encontrada em {paths.ConfigFile}. Rode 'BackupGuard.Service init'.");
-        return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(paths.ConfigFile), Json.Options)
+        return Json.ReadRecovering<AppConfig>(paths.ConfigFile)
                ?? throw new InvalidOperationException("config.json vazio.");
     }
 

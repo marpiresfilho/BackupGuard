@@ -48,17 +48,12 @@ public sealed class SecretStore(AppPaths paths)
     {
         if (!File.Exists(paths.SecretsFile))
             return new Secrets();
-        var json = Encoding.UTF8.GetString(Dpapi.Unprotect(File.ReadAllBytes(paths.SecretsFile)));
-        return JsonSerializer.Deserialize<Secrets>(json, Json.Options) ?? new Secrets();
+        return SafeFile.Read(paths.SecretsFile,
+            bytes => JsonSerializer.Deserialize<Secrets>(Dpapi.Unprotect(bytes), Json.Options)) ?? new Secrets();
     }
 
-    public void Save(Secrets secrets)
-    {
-        var data = Dpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(secrets, Json.Options));
-        var tmp = paths.SecretsFile + ".tmp";
-        File.WriteAllBytes(tmp, data);
-        File.Move(tmp, paths.SecretsFile, overwrite: true);
-    }
+    public void Save(Secrets secrets) =>
+        SafeFile.Write(paths.SecretsFile, Dpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(secrets, Json.Options)));
 
     public void Update(Action<Secrets> change)
     {

@@ -66,9 +66,26 @@ public sealed class StateStore
     public StateStore(AppPaths paths)
     {
         _paths = paths;
-        _state = File.Exists(paths.StateFile)
-            ? JsonSerializer.Deserialize<ServiceState>(File.ReadAllText(paths.StateFile), Json.Options) ?? new()
-            : new();
+        _state = Load(paths.StateFile);
+    }
+
+    /// <summary>
+    /// O estado é recuperável (memória do serviço, não backups): se o arquivo e a cópia .bak estiverem
+    /// corrompidos, guarda o arquivo estragado ao lado e recomeça — o serviço nunca deixa de subir por isso.
+    /// </summary>
+    private static ServiceState Load(string path)
+    {
+        if (!File.Exists(path))
+            return new();
+        try
+        {
+            return Json.ReadRecovering<ServiceState>(path) ?? new();
+        }
+        catch (JsonException)
+        {
+            File.Move(path, $"{path}.corrompido-{DateTime.Now:yyyyMMdd-HHmmss}", overwrite: true);
+            return new();
+        }
     }
 
     public T Read<T>(Func<ServiceState, T> read)

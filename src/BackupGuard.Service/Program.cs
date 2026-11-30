@@ -39,16 +39,27 @@ try
 
     // Se uma rotina interna falhar, o host para sozinho. Sair com código de erro faz o Windows
     // aplicar o reinício automático; com código 0 ele entenderia que a parada foi proposital.
-    var workers = host.Services.GetServices<IHostedService>().OfType<BackgroundService>().ToList();
-    bool AnyWorkerFailed() => workers.Any(w => w.ExecuteTask?.IsFaulted == true);
+    // As rotinas só são consultadas depois de o host iniciar: montá-las antes de responder ao
+    // Windows faria qualquer erro de inicialização virar "tempo esgotado", que não reinicia.
+    var workerFailed = false;
     host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(() =>
     {
-        if (AnyWorkerFailed())
+        try
+        {
+            workerFailed = host.Services.GetServices<IHostedService>()
+                .OfType<BackgroundService>().Any(w => w.ExecuteTask?.IsFaulted == true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Não foi possível verificar as rotinas internas");
+            workerFailed = true;
+        }
+        if (workerFailed)
             Environment.ExitCode = 1; // vai no status de parada informado ao Windows
     });
 
     await host.RunAsync();
-    if (AnyWorkerFailed())
+    if (workerFailed)
     {
         Log.Fatal("Uma rotina interna falhou e o serviço parou; saindo com erro para o Windows reiniciá-lo");
         return 1;
